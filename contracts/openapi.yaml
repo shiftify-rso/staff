@@ -1,0 +1,182 @@
+openapi: 3.1.0
+info:
+  title: Shiftify Staff API
+  version: 0.1.0
+servers:
+  - url: /api/staff
+    description: Envoy Gateway
+  - url: http://localhost:8080
+    description: Standalone service
+paths:
+  /v1/employees:
+    post:
+      operationId: createEmployee
+      summary: Create an employee in the caller's organization
+      description: Requires the admin role. The organization comes from the JWT's org_id claim.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: A repeated key and equivalent request in the same organization return the original employee.
+          schema:
+            type: string
+            pattern: '^[!-~]{1,128}$'
+          example: employee-form-b79244
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEmployee'
+            example:
+              name: Ana Novak
+              email: ana@example.test
+              role: employee
+              seniority: junior
+              contract_hours_per_week: 40
+      responses:
+        '201':
+          description: Employee stored and employee.created queued in the transactional outbox.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Employee'
+              example:
+                id: 1c90399c-260b-47e8-90e0-b68dadfb2dcf
+                name: Ana Novak
+                email: ana@example.test
+                role: employee
+                seniority: junior
+                contract_hours_per_week: 40
+                department_ids: []
+                skill_ids: []
+        '400':
+          description: Invalid request body or idempotency key.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: The employee request failed validation.
+                field: contractHoursPerWeek
+                code: HOURS_OUT_OF_RANGE
+        '401':
+          description: Bearer token missing or invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Caller has no admin role or the token has no organization.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Email already exists in this organization or key was reused with a different request.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: An employee with this email already exists in the organization.
+                field: email
+                code: EMAIL_TAKEN
+        '500':
+          description: Employee storage failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Employee storage is temporarily unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    CreateEmployee:
+      type: object
+      required: [name, email, role, seniority, contract_hours_per_week]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Validated after trimming surrounding whitespace.
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Trimmed, lowercased and unique within the organization.
+        role:
+          type: string
+          enum: [admin, manager, employee]
+        seniority:
+          type: string
+          enum: [intern, junior, mid, senior]
+        contract_hours_per_week:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 80
+        department_ids:
+          type: array
+          default: []
+          maxItems: 0
+          description: The initial create endpoint accepts an empty list until the department directory is available.
+          items:
+            type: string
+            format: uuid
+        skill_ids:
+          type: array
+          default: []
+          maxItems: 0
+          description: The initial create endpoint accepts an empty list until the skill directory is available.
+          items:
+            type: string
+            format: uuid
+    Employee:
+      allOf:
+        - $ref: '#/components/schemas/CreateEmployee'
+        - type: object
+          required: [id, department_ids, skill_ids]
+          properties:
+            id:
+              type: string
+              format: uuid
+    Problem:
+      type: object
+      required: [type, status, title, detail]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        status:
+          type: integer
+        title:
+          type: string
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        field:
+          type: string
+          description: The field name used by the BFF input, when the error is tied to one field.
+        code:
+          type: string
+          description: An application error code, when one is available.

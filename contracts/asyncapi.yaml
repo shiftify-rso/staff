@@ -1,0 +1,47 @@
+asyncapi: 3.0.0
+info:
+  title: Shiftify Staff Events
+  version: 1.0.0
+servers:
+  kind:
+    host: kafka-kafka-bootstrap.platform.svc:9092
+    protocol: kafka
+channels:
+  staffEmployees:
+    address: staff.employee.v1
+    servers:
+      - $ref: '#/servers/kind'
+    messages:
+      employeeCreated:
+        $ref: '#/components/messages/EmployeeCreated'
+operations:
+  sendEmployeeCreated:
+    action: send
+    channel:
+      $ref: '#/channels/staffEmployees'
+    messages:
+      - $ref: '#/channels/staffEmployees/messages/employeeCreated'
+components:
+  messages:
+    EmployeeCreated:
+      name: employee.created
+      description: Emitted from the staff outbox after the employee has been committed. Deduplicate using event_id.
+      contentType: application/json
+      headers:
+        type: object
+        required: [type]
+        properties:
+          type:
+            type: string
+            const: employee.created
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          $ref: './events/employee.created.v1.schema.json'
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: Employee ID encoded as a UTF-8 string.
+          bindingVersion: '0.5.0'

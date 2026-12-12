@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "employee.created v1",
+  "description": "JSON value of a staff.employee.v1 record with the type header employee.created.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "org_id", "employee_id", "name", "email", "role", "department_ids"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "org_id": {"type": "string", "minLength": 1},
+    "employee_id": {"type": "string", "format": "uuid"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 200},
+    "email": {"type": "string", "format": "email"},
+    "role": {"enum": ["admin", "manager", "employee"]},
+    "department_ids": {
+      "type": "array",
+      "items": {"type": "string", "format": "uuid"}
+    }
+  }
+}
