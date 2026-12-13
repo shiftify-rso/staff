@@ -59,7 +59,10 @@ It creates a test employee as `admin`, retries with the same key, reads it back,
 Chart values: `image.repository`/`tag`/`digest`, `replicas`, `oidc.*`, `route.*`, `kafka.*` (topic, retention), `resources`, and the template's `service`, `server`, `connections`, `events`, `outboxRetention`, `images`. The JVM uses at most 75% of the container's memory limit.
 
 ## TODO
-Metrics and tracing, ConfigMap live reload, CI. See [SPEC.md → TODO](SPEC.md#todo).
+Metrics and tracing, ConfigMap live reload. See [SPEC.md → TODO](SPEC.md#todo).
+
+## CI
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml): every PR runs `./gradlew test bootJar` (the tests start PostgreSQL with Testcontainers). On `main` and `vX.Y.Z` tags it then builds the image, stops if Trivy finds a critical vulnerability with a fix available, pushes `ghcr.io/shiftify-rso/staff:<commit sha>` (plus the version on tags), and attaches an SPDX SBOM (Syft); image and SBOM are signed with cosign (keyless, GitHub OIDC). Dependabot opens weekly grouped update PRs. Nothing deploys from CI: Argo CD will pull new `main` images (AGENTS.md → CI).
 
 ## License
 [Apache-2.0](LICENSE)

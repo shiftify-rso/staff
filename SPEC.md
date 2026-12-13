@@ -56,6 +56,6 @@ Listed in the [README](README.md#configuration). Secret: `staff-db-app` (generat
 - [`scripts/smoke-kind.sh`](scripts/smoke-kind.sh) on kind: create through Envoy, retry with the same key, read it back by id and in the list, and find the `employee.created` record on Kafka with its key, header and fields.
 
 ## TODO
-- Metrics and tracing (OTel, Prometheus), live reload of a ConfigMap (Spring Cloud Kubernetes), CI workflow.
+- Metrics and tracing (OTel, Prometheus), live reload of a ConfigMap (Spring Cloud Kubernetes).
 - Retention for `employee_create_requests`.
 - Departments, positions, skills; employee updates and `employee.updated`.
