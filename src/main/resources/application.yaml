@@ -5,6 +5,9 @@ spring:
     url: ${STAFF_DB_URL:jdbc:postgresql://localhost:5432/staff}
     username: ${STAFF_DB_USER:staff}
     password: ${STAFF_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 5000
   security:
     oauth2:
       resourceserver:

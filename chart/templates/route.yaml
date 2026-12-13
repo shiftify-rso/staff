@@ -3,10 +3,11 @@ kind: HTTPRoute
 metadata:
   name: staff
   namespace: {{ .Release.Namespace }}
+  labels: {{- include "staff.labels" . | nindent 4 }}
 spec:
   parentRefs:
-    - name: {{ .Values.gateway.name }}
-      namespace: {{ .Values.gateway.namespace }}
+    - name: {{ .Values.route.gateway.name }}
+      namespace: {{ .Values.route.gateway.namespace }}
   rules:
     - matches:
         - path: {type: PathPrefix, value: /api/staff/v1}
@@ -22,6 +23,7 @@ kind: SecurityPolicy
 metadata:
   name: staff-jwt
   namespace: {{ .Release.Namespace }}
+  labels: {{- include "staff.labels" . | nindent 4 }}
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: staff}
@@ -32,8 +34,4 @@ spec:
         remoteJWKS:
           uri: {{ .Values.oidc.jwkSetUri | quote }}
           backendRefs:
-            - group: ""
-              kind: Service
-              name: {{ .Values.gateway.jwksService }}
-              namespace: {{ .Values.gateway.jwksNamespace }}
-              port: 8080
+            - {group: "", kind: Service, name: {{ .Values.route.jwks.service }}, namespace: {{ .Values.route.jwks.namespace }}, port: 8080}

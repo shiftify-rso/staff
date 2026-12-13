@@ -4,7 +4,7 @@ set -euo pipefail
 kc=(kubectl --context kind-shiftify)
 
 "${kc[@]}" -n shiftify-dev rollout status deployment/staff --timeout=120s
-"${kc[@]}" -n platform wait kafkaconnector/staff-db-outbox --for=condition=Ready --timeout=120s
+"${kc[@]}" -n platform wait kafkaconnector/staff-outbox --for=condition=Ready --timeout=120s
 
 admin_password=$("${kc[@]}" -n platform get secret realm-shiftify-dev-users -o jsonpath='{.data.admin-password}' | base64 --decode)
 token=$(printf '%s' "$admin_password" | curl -fsS --max-time 15 \
@@ -27,6 +27,24 @@ employee_id=$(create_employee | python3 -c 'import json, sys; print(json.load(sy
 replayed_id=$(create_employee | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
 test "$employee_id" = "$replayed_id"
 printf 'PASS employee creation and retry returned the same ID\n'
+
+curl -fsS --max-time 15 "http://localhost/api/staff/v1/employees/$employee_id" -H "Authorization: Bearer $token" |
+    python3 -c 'import json, sys; assert json.load(sys.stdin)["email"] == sys.argv[1]' "$email"
+printf '%s' "$token" | python3 -c '
+import json, sys, urllib.parse, urllib.request
+token, cursor, ids = sys.stdin.read(), None, []
+while True:
+    query = urllib.parse.urlencode({"limit": 100, **({"cursor": cursor} if cursor else {})})
+    request = urllib.request.Request("http://localhost/api/staff/v1/employees?" + query,
+                                     headers={"Authorization": "Bearer " + token})
+    page = json.load(urllib.request.urlopen(request, timeout=15))
+    ids += [item["employee"]["id"] for item in page["items"]]
+    if not page["has_more"]:
+        break
+    cursor = page["items"][-1]["cursor"]
+assert sys.argv[1] in ids, "employee missing from the list"
+' "$employee_id"
+printf 'PASS the employee is readable by id and in the list\n'
 
 broker=$("${kc[@]}" -n platform get pod -l strimzi.io/cluster=kafka,strimzi.io/broker-role=true -o name | head -1)
 read_records() {
@@ -52,8 +70,10 @@ for line in sys.stdin:
     event = json.loads(value)
     if event["employee_id"] != employee_id or event["email"] != email:
         continue
-    assert event["org_id"], "event has no organization identifier"
+    uuid.UUID(event["org_id"])
     uuid.UUID(event["event_id"])
+    assert event["seniority"] == "junior" and event["contract_hours_per_week"] == 40, event
+    assert event["skill_ids"] == [] and event["occurred_at"], event
     if matching_event is not None:
         assert event["event_id"] == matching_event, "retry emitted a second event"
     matching_event = event["event_id"]

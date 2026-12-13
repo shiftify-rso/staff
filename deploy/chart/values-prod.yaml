@@ -1,5 +1,0 @@
-# Supply the production issuer and image digest when installing this chart.
-replicas: 2
-database:
-  storageSize: 4Gi
-  sslMode: require

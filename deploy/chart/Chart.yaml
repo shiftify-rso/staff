@@ -1,6 +1,0 @@
-apiVersion: v2
-name: staff
-description: Shiftify staff API, database, and employee event feed
-type: application
-version: 0.1.0
-appVersion: 0.1.0

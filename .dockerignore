@@ -6,6 +6,6 @@ build/libs/*
 !build/libs/staff-0.1.0-SNAPSHOT.jar
 out
 contracts
-deploy
+chart
 scripts
 *.md

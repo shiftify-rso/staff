@@ -1,35 +1,33 @@
 openapi: 3.1.0
 info:
   title: Shiftify Staff API
-  version: 0.1.0
+  version: 0.2.0
+  description: |
+    Employees of the caller's organization. The organization comes only from the access token's `org_id`
+    claim (a uuid) and the role from `realm_access.roles`. Errors are RFC 9457 problem+json; most carry a `code`
+    (see `ErrorCode`) and, when one input field is at fault, its name in `field`.
 servers:
   - url: /api/staff
     description: Envoy Gateway
   - url: http://localhost:8080
     description: Standalone service
+security:
+  - bearerAuth: []
 paths:
   /v1/employees:
     post:
       operationId: createEmployee
       summary: Create an employee in the caller's organization
-      description: Requires the admin role. The organization comes from the JWT's org_id claim.
-      security:
-        - bearerAuth: []
+      description: |
+        Requires the admin role. Stores the employee and queues `employee.created` in the same transaction.
+        A retry with the same `Idempotency-Key` and the same employee returns the employee created first.
       parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          description: A repeated key and equivalent request in the same organization return the original employee.
-          schema:
-            type: string
-            pattern: '^[!-~]{1,128}$'
-          example: employee-form-b79244
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: '#/components/schemas/CreateEmployee'
+            schema: {$ref: '#/components/schemas/CreateEmployee'}
             example:
               name: Ana Novak
               email: ana@example.test
@@ -38,76 +36,219 @@ paths:
               contract_hours_per_week: 40
       responses:
         '201':
-          description: Employee stored and employee.created queued in the transactional outbox.
+          description: Employee stored; `employee.created` queued in the outbox.
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/Employee'
-              example:
-                id: 1c90399c-260b-47e8-90e0-b68dadfb2dcf
-                name: Ana Novak
-                email: ana@example.test
-                role: employee
-                seniority: junior
-                contract_hours_per_week: 40
-                department_ids: []
-                skill_ids: []
+              schema: {$ref: '#/components/schemas/Employee'}
+              examples:
+                employee: {$ref: '#/components/examples/Employee'}
         '400':
-          description: Invalid request body or idempotency key.
+          description: Invalid body or Idempotency-Key.
           content:
             application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+              schema: {$ref: '#/components/schemas/Problem'}
+              examples:
+                hours:
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: Contract hours per week must be greater than 0 and at most 80.
+                    field: contract_hours_per_week
+                    code: HOURS_OUT_OF_RANGE
+                malformed:
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: The request body is not a valid JSON employee.
+                    code: MALFORMED_REQUEST
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: The email is already used in the organization, or the key was used for another employee.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              examples:
+                emailTaken:
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: An employee with this email already exists in the organization.
+                    field: email
+                    code: EMAIL_TAKEN
+                keyReused:
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: The Idempotency-Key was already used with a different employee.
+                    code: IDEMPOTENCY_KEY_REUSED
+        '500': {$ref: '#/components/responses/StorageFailed'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
+    get:
+      operationId: listEmployees
+      summary: List employees of the caller's organization
+      description: |
+        Requires the admin or manager role. Ordered by name (case-insensitive), then id. To get the next page,
+        pass the `cursor` of the last item; `has_more` tells whether there is one.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: cursor
+          in: query
+          required: false
+          description: An item's `cursor` from a previous page; the page starts after that item. Opaque.
+          schema: {type: string, maxLength: 64}
+      responses:
+        '200':
+          description: One page of employees.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EmployeePage'}
+              example:
+                items:
+                  - cursor: HJA5nCYLR-iQ4LaNrfstzw
+                    employee:
+                      id: 1c90399c-260b-47e8-90e0-b68dadfb2dcf
+                      name: Ana Novak
+                      email: ana@example.test
+                      role: employee
+                      seniority: junior
+                      contract_hours_per_week: 40
+                      department_ids: []
+                      skill_ids: []
+                has_more: false
+        '400':
+          description: Invalid limit or cursor.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
               example:
                 type: about:blank
                 title: Bad Request
                 status: 400
-                detail: The employee request failed validation.
-                field: contractHoursPerWeek
-                code: HOURS_OUT_OF_RANGE
-        '401':
-          description: Bearer token missing or invalid.
+                detail: limit must be a whole number from 1 to 100.
+                field: limit
+                code: INVALID_LIMIT
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/StorageFailed'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
+  /v1/employees/{id}:
+    get:
+      operationId: getEmployee
+      summary: Get one employee of the caller's organization
+      description: Requires the admin or manager role.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The employee.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Employee'}
+              examples:
+                employee: {$ref: '#/components/examples/Employee'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: No employee with this id in the caller's organization (also for an id that is not a uuid).
           content:
             application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '403':
-          description: Caller has no admin role or the token has no organization.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: Email already exists in this organization or key was reused with a different request.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+              schema: {$ref: '#/components/schemas/Problem'}
               example:
                 type: about:blank
-                title: Conflict
-                status: 409
-                detail: An employee with this email already exists in the organization.
-                field: email
-                code: EMAIL_TAKEN
-        '500':
-          description: Employee storage failed.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '503':
-          description: Employee storage is temporarily unavailable.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
+                title: Not Found
+                status: 404
+                detail: There is no employee with this id in your organization.
+                code: EMPLOYEE_NOT_FOUND
+        '500': {$ref: '#/components/responses/StorageFailed'}
+        '503': {$ref: '#/components/responses/StorageUnavailable'}
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Per organization. A retry with the same key and employee returns the employee created first.
+      schema: {type: string, pattern: '^[!-~]{1,128}$'}
+      example: 6f1c2b9e-employee-form
+  responses:
+    Unauthorized:
+      description: Bearer token missing or invalid. No `code`.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            detail: A valid bearer token is required.
+    Forbidden:
+      description: |
+        The role doesn't allow the operation (no `code`), or the token has no `org_id` uuid
+        (`ORGANIZATION_REQUIRED`).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          examples:
+            role:
+              value:
+                type: about:blank
+                title: Forbidden
+                status: 403
+                detail: Your role does not allow this operation.
+            organization:
+              value:
+                type: about:blank
+                title: Forbidden
+                status: 403
+                detail: The access token must carry the caller's organization as a uuid in org_id.
+                code: ORGANIZATION_REQUIRED
+    StorageFailed:
+      description: The database rejected the operation unexpectedly. No `code`.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: about:blank
+            title: Internal Server Error
+            status: 500
+            detail: The employee storage failed.
+    StorageUnavailable:
+      description: The database can't be reached. Safe to retry. No `code`.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: Employee storage is unavailable. Try again shortly.
+  examples:
+    Employee:
+      value:
+        id: 1c90399c-260b-47e8-90e0-b68dadfb2dcf
+        name: Ana Novak
+        email: ana@example.test
+        role: employee
+        seniority: junior
+        contract_hours_per_week: 40
+        department_ids: []
+        skill_ids: []
   schemas:
     CreateEmployee:
       type: object
@@ -117,7 +258,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: Validated after trimming surrounding whitespace.
+          description: Trimmed before validation.
         email:
           type: string
           format: email
@@ -137,46 +278,87 @@ components:
           type: array
           default: []
           maxItems: 0
-          description: The initial create endpoint accepts an empty list until the department directory is available.
-          items:
-            type: string
-            format: uuid
+          description: Must be empty until staff serves departments.
+          items: {type: string, format: uuid}
         skill_ids:
           type: array
           default: []
           maxItems: 0
-          description: The initial create endpoint accepts an empty list until the skill directory is available.
-          items:
-            type: string
-            format: uuid
+          description: Must be empty until staff serves skills.
+          items: {type: string, format: uuid}
     Employee:
-      allOf:
-        - $ref: '#/components/schemas/CreateEmployee'
-        - type: object
-          required: [id, department_ids, skill_ids]
-          properties:
-            id:
-              type: string
-              format: uuid
+      type: object
+      required: [id, name, email, role, seniority, contract_hours_per_week, department_ids, skill_ids]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        email: {type: string, format: email}
+        role: {type: string, enum: [admin, manager, employee]}
+        seniority: {type: string, enum: [intern, junior, mid, senior]}
+        contract_hours_per_week: {type: number}
+        department_ids:
+          type: array
+          items: {type: string, format: uuid}
+        skill_ids:
+          type: array
+          items: {type: string, format: uuid}
+    EmployeePage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [cursor, employee]
+            properties:
+              cursor:
+                type: string
+                description: Pass as `cursor` to get the employees after this one.
+              employee: {$ref: '#/components/schemas/Employee'}
+        has_more:
+          type: boolean
+          description: Whether there are employees after the last item.
+    ErrorCode:
+      type: string
+      description: |
+        - `MALFORMED_REQUEST` (400): the body is not JSON or has a value of the wrong type.
+        - `NAME_REQUIRED`, `NAME_TOO_LONG` (400, field `name`).
+        - `INVALID_EMAIL` (400, field `email`).
+        - `INVALID_ROLE` (400, field `role`), `INVALID_SENIORITY` (400, field `seniority`).
+        - `HOURS_OUT_OF_RANGE` (400, field `contract_hours_per_week`).
+        - `ASSIGNMENTS_NOT_SUPPORTED` (400, field `department_ids` or `skill_ids`): the lists must be empty for now.
+        - `INVALID_IDEMPOTENCY_KEY` (400): not 1–128 visible ASCII characters.
+        - `INVALID_LIMIT` (400, field `limit`), `INVALID_CURSOR` (400, field `cursor`).
+        - `ORGANIZATION_REQUIRED` (403): the token has no `org_id` uuid.
+        - `EMPLOYEE_NOT_FOUND` (404).
+        - `EMAIL_TAKEN` (409, field `email`), `IDEMPOTENCY_KEY_REUSED` (409).
+      enum:
+        - MALFORMED_REQUEST
+        - NAME_REQUIRED
+        - NAME_TOO_LONG
+        - INVALID_EMAIL
+        - INVALID_ROLE
+        - INVALID_SENIORITY
+        - HOURS_OUT_OF_RANGE
+        - ASSIGNMENTS_NOT_SUPPORTED
+        - INVALID_IDEMPOTENCY_KEY
+        - INVALID_LIMIT
+        - INVALID_CURSOR
+        - ORGANIZATION_REQUIRED
+        - EMPLOYEE_NOT_FOUND
+        - EMAIL_TAKEN
+        - IDEMPOTENCY_KEY_REUSED
     Problem:
       type: object
-      required: [type, status, title, detail]
+      required: [type, title, status, detail]
       properties:
-        type:
-          type: string
-          format: uri-reference
-        status:
-          type: integer
-        title:
-          type: string
-        detail:
-          type: string
-        instance:
-          type: string
-          format: uri-reference
+        type: {type: string, format: uri-reference}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string, format: uri-reference}
         field:
           type: string
-          description: The field name used by the BFF input, when the error is tied to one field.
-        code:
-          type: string
-          description: An application error code, when one is available.
+          description: The request field at fault, by its name in this API (e.g. `contract_hours_per_week`).
+        code: {$ref: '#/components/schemas/ErrorCode'}

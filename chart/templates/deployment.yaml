@@ -3,14 +3,14 @@ kind: Deployment
 metadata:
   name: staff
   namespace: {{ .Release.Namespace }}
-  labels: {app.kubernetes.io/name: staff, app.kubernetes.io/part-of: shiftify}
+  labels: {{- include "staff.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicas }}
   selector:
-    matchLabels: {app.kubernetes.io/name: staff}
+    matchLabels: {{- include "staff.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      labels: {app.kubernetes.io/name: staff, app.kubernetes.io/part-of: shiftify}
+      labels: {{- include "staff.labels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -20,16 +20,17 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: staff
-          image: {{ .Values.image | quote }}
+          image: {{ include "staff.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - {name: http, containerPort: 8080}
           env:
             - name: STAFF_DB_URL
-              value: "jdbc:postgresql://staff-db-rw:5432/staff?sslmode={{ .Values.database.sslMode }}"
+              value: jdbc:postgresql://{{ .Values.server }}-rw:5432/{{ .Values.service }}
             - name: STAFF_DB_USER
-              valueFrom: {secretKeyRef: {name: staff-db-app, key: username}}
+              valueFrom: {secretKeyRef: {name: {{ .Values.service }}-db-app, key: username}}
             - name: STAFF_DB_PASSWORD
-              valueFrom: {secretKeyRef: {name: staff-db-app, key: password}}
+              valueFrom: {secretKeyRef: {name: {{ .Values.service }}-db-app, key: password}}
             - name: STAFF_JWT_ISSUER_URI
               value: {{ required "Set oidc.issuer to the public Keycloak realm URL" .Values.oidc.issuer | quote }}
             - name: STAFF_JWT_JWK_SET_URI
@@ -43,12 +44,11 @@ spec:
           readinessProbe:
             httpGet: {path: /actuator/health/readiness, port: http}
             periodSeconds: 3
+          resources: {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
-          resources:
-{{ toYaml .Values.resources | indent 12 }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
       volumes:
@@ -60,7 +60,8 @@ kind: Service
 metadata:
   name: staff
   namespace: {{ .Release.Namespace }}
+  labels: {{- include "staff.labels" . | nindent 4 }}
 spec:
-  selector: {app.kubernetes.io/name: staff}
+  selector: {{- include "staff.selectorLabels" . | nindent 4 }}
   ports:
     - {name: http, port: 80, targetPort: http}

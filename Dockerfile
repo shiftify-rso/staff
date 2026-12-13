@@ -10,10 +10,10 @@ FROM eclipse-temurin:25-jre-jammy AS runtime
 WORKDIR /app
 USER 10001:10001
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/staff.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/staff.jar"]
 
 FROM runtime AS dev
 COPY --chown=10001:10001 build/libs/staff-0.1.0-SNAPSHOT.jar /app/staff.jar
 
 FROM runtime AS production
-COPY --from=build --chown=10001:10001 /workspace/build/libs/*.jar /app/staff.jar
+COPY --from=build --chown=10001:10001 /workspace/build/libs/staff-0.1.0-SNAPSHOT.jar /app/staff.jar

@@ -10,30 +10,56 @@ Part of [Shiftify](https://github.com/shiftify-rso/shiftify). See the [general s
 | Owns | Department, Position, Skill, Employee |
 | Spec | [SPEC.md](SPEC.md) |
 
-## Employee creation
+## What it does
+Phase 1: employees. `POST /v1/employees` (admin) stores an employee and its `employee.created` event in one transaction; Debezium publishes the event to Kafka topic `staff.employee.v1`. `GET /v1/employees` and `GET /v1/employees/{id}` (admin, manager) read them. The organization comes from the token's `org_id` claim, and row-level security limits every query to it. Contracts: [OpenAPI](contracts/openapi.yaml), [AsyncAPI](contracts/asyncapi.yaml), [event schema](contracts/events/employee.created.v1.schema.json).
 
-`POST /v1/employees` stores the employee and an `employee.created` outbox row in one transaction. The admin role and organization identifier come from the JWT. See [OpenAPI](contracts/openapi.yaml) for example requests and responses.
+Stack: Java 25, Spring Boot 4, Spring MVC, JDBC (`JdbcClient`), Flyway, Spring Security (resource server).
 
-Run with Java 25 and a dedicated PostgreSQL database. The database owner used locally must be a non-superuser without `BYPASSRLS`. Flyway creates the tables and tenant policies at startup. Set `STAFF_DB_URL`, `STAFF_DB_USER`, `STAFF_DB_PASSWORD`, `STAFF_JWT_ISSUER_URI` and `STAFF_JWT_JWK_SET_URI` as needed, then run `./gradlew bootRun`. Defaults are in [SPEC.md](SPEC.md#config--secrets).
+Code layout, per feature (`employee/`), meant to be copied by other services:
 
-The health endpoints are `/actuator/health/liveness` and `/actuator/health/readiness`. To run the test suite against a disposable PostgreSQL database:
+| Package | Holds | May use |
+|---|---|---|
+| `api` | controller, request/response DTOs, problem+json mapping, the token's organization | `application`, `domain` |
+| `application` | use cases (`EmployeeService`), transactions, ports for storage and the outbox | `domain` |
+| `domain` | `Employee`, `NewEmployee` and their rules, domain errors | nothing else |
+| `persistence` | JDBC adapters for the ports, row-level security per transaction | `application`, `domain` |
 
-```bash
-export STAFF_TEST_DB_URL=jdbc:postgresql://localhost:5432/staff_test
-export STAFF_TEST_DB_USER=staff
-# Set STAFF_TEST_DB_PASSWORD from your local database credentials.
-./gradlew test
+## Run and test
+Needs Docker for the tests. Gradle downloads JDK 25 if it isn't installed.
+
+```sh
+./gradlew test       # PostgreSQL in a container (Testcontainers); staff over HTTP
+./gradlew bootRun    # http://localhost:8080; needs a PostgreSQL database, see Configuration
 ```
 
-The integration test supplies its own JWT decoder and skips when `STAFF_TEST_DB_URL` is unset. It runs migrations, writes test data and temporarily installs a trigger in the test database.
+For `bootRun`, the database user must own the `staff` database and must not be a superuser (or RLS is skipped). A role `staff_debezium` must exist, because the migration grants it access.
 
 ## Local Kubernetes
+From `infra`: `make up PROFILE=all SERVICES=staff` (or with `auth bff web` for the walking skeleton). Tilt builds the JAR, packages it into an image and deploys [the chart](chart). The chart includes infra's [service database template](https://github.com/shiftify-rso/infra#service-database): the password Job, the users and database on `services-db`, the Debezium connector with the outbox event router, and the daily outbox cleanup. Tilt also registers the event schema in Apicurio.
 
-In the platform's `infra` repo, run `make up PROFILE=all SERVICES=staff`. The workspace must locate the `staff` repo as described in the platform README. Tilt builds the JAR with the local Java 25 toolchain, packages it into a runtime image, runs schema registration with Python 3, and deploys the [staff Helm chart](deploy/chart). When adding `staff` to an already-running Tilt session, stop the foreground Tilt command and restart it with `SERVICES=staff`. The kind cluster and cached images stay in place.
+The gateway routes `http://localhost/api/staff/v1/…` to staff and checks the JWT. Smoke test on a running cluster:
 
-The route is `http://localhost/api/staff/v1/employees` and expects a Keycloak admin token with an `org_id` claim. Envoy rewrites the route to `/v1/employees` on the service. In a separate shell from the `staff` repo, run `bash scripts/smoke-kind.sh` to create a test employee, retry the same request, and verify the Kafka event. The smoke script uses the local dev admin credentials from Kubernetes and leaves the unique test employee in the dev database.
+```sh
+bash scripts/smoke-kind.sh
+```
 
-Debezium emits to `staff.employee.v1`. See [AsyncAPI](contracts/asyncapi.yaml) for the key, header, and payload contract. The local staff setup registers the payload schema with backward compatibility in Apicurio.
+It creates a test employee as `admin`, retries with the same key, reads it back, and checks the `employee.created` record on Kafka. The test employees stay in the dev database.
+
+## Configuration
+| Parameter | Purpose | Default | Source |
+|---|---|---|---|
+| `STAFF_DB_URL` | JDBC URL of the database | `jdbc:postgresql://localhost:5432/staff` | env (chart: `services-db-rw`) |
+| `STAFF_DB_USER` | Database owner user; not a superuser | `staff` | env (chart: Secret `staff-db-app`) |
+| `STAFF_DB_PASSWORD` | Its password | empty | env (chart: Secret `staff-db-app`) |
+| `STAFF_JWT_ISSUER_URI` | Expected `iss` of tokens | `http://localhost/auth/realms/shiftify-dev` | env (chart: `oidc.issuer`) |
+| `STAFF_JWT_JWK_SET_URI` | Where to fetch the signing keys | `http://localhost/auth/realms/shiftify-dev/protocol/openid-connect/certs` | env (chart: `oidc.jwkSetUri`) |
+| `spring.datasource.hikari.maximum-pool-size` | Connections per pod; the owner user has 20 over all pods (infra README → Service database) | `5` | `application.yaml` |
+| `spring.datasource.hikari.connection-timeout` | How long a request waits for a connection before failing with 503 (ms) | `5000` | `application.yaml` |
+
+Chart values: `image.repository`/`tag`/`digest`, `replicas`, `oidc.*`, `route.*`, `kafka.*` (topic, retention), `resources`, and the template's `service`, `server`, `connections`, `events`, `outboxRetention`, `images`. The JVM uses at most 75% of the container's memory limit.
+
+## TODO
+Metrics and tracing, ConfigMap live reload, CI. See [SPEC.md → TODO](SPEC.md#todo).
 
 ## License
 [Apache-2.0](LICENSE)

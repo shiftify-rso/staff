@@ -1,0 +1,6 @@
+apiVersion: v2
+name: staff
+description: Shiftify staff API, its database on services-db and the employee event feed
+type: application
+version: 0.1.0
+appVersion: '0.1.0'
