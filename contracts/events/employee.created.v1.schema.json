@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "employee.created v1",
+  "description": "JSON value of a staff.employee.v1 record with the type header employee.created. The employee as created.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "org_id",
+    "occurred_at",
+    "employee_id",
+    "name",
+    "email",
+    "role",
+    "seniority",
+    "contract_hours_per_week",
+    "department_ids",
+    "skill_ids"
+  ],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid", "description": "Unique per event; consumers deduplicate by it."},
+    "org_id": {"type": "string", "format": "uuid"},
+    "occurred_at": {"type": "string", "format": "date-time", "description": "When staff committed the employee (UTC)."},
+    "employee_id": {"type": "string", "format": "uuid"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 200},
+    "email": {"type": "string", "format": "email", "maxLength": 254},
+    "role": {"enum": ["admin", "manager", "employee"]},
+    "seniority": {"enum": ["intern", "junior", "mid", "senior"]},
+    "contract_hours_per_week": {"type": "number", "exclusiveMinimum": 0, "maximum": 80},
+    "department_ids": {"type": "array", "items": {"type": "string", "format": "uuid"}},
+    "skill_ids": {"type": "array", "items": {"type": "string", "format": "uuid"}}
+  }
+}

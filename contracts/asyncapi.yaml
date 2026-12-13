@@ -1,0 +1,63 @@
+asyncapi: 3.0.0
+info:
+  title: Shiftify Staff Events
+  version: 1.0.0
+servers:
+  kind:
+    host: kafka-kafka-bootstrap.platform.svc:9092
+    protocol: kafka
+channels:
+  staffEmployees:
+    address: staff.employee.v1
+    servers:
+      - $ref: '#/servers/kind'
+    messages:
+      employeeCreated:
+        $ref: '#/components/messages/EmployeeCreated'
+operations:
+  sendEmployeeCreated:
+    action: send
+    channel:
+      $ref: '#/channels/staffEmployees'
+    messages:
+      - $ref: '#/channels/staffEmployees/messages/employeeCreated'
+components:
+  messages:
+    EmployeeCreated:
+      name: employee.created
+      description: Emitted from the staff outbox after the employee has been committed. Delivery is at least once; deduplicate by event_id.
+      contentType: application/json
+      headers:
+        type: object
+        required: [type]
+        properties:
+          type:
+            type: string
+            const: employee.created
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          $ref: './events/employee.created.v1.schema.json'
+      examples:
+        - name: employeeCreated
+          headers:
+            type: employee.created
+          payload:
+            event_id: 0f2d5a63-6f0f-4b8a-9d5e-3c1f7b2a9e10
+            org_id: 0b9f7c1e-5d3a-4e2b-9a41-6c8d2f7e1a35
+            occurred_at: '2026-12-13T10:15:30.123Z'
+            employee_id: 1c90399c-260b-47e8-90e0-b68dadfb2dcf
+            name: Ana Novak
+            email: ana@example.test
+            role: employee
+            seniority: junior
+            contract_hours_per_week: 40
+            department_ids: []
+            skill_ids: []
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: Employee ID encoded as a UTF-8 string.
+          bindingVersion: '0.5.0'
