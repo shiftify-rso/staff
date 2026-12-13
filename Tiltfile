@@ -10,7 +10,7 @@ k8s_yaml(rest)
 local_resource('staff-jar', 'bash ./gradlew bootJar',
                deps=['build.gradle.kts', 'settings.gradle.kts', 'gradle', 'gradlew', 'src/main'],
                labels=['staff'], allow_parallel=True)
-docker_build('shiftify/staff', '.', target='dev', only=['Dockerfile', 'build/libs/staff-0.1.0-SNAPSHOT.jar'])
+docker_build('shiftify/staff', '.', only=['Dockerfile', 'build/libs/staff-0.1.0-SNAPSHOT.jar'])
 
 k8s_resource('staff', labels=['staff'],
              resource_deps=['staff-jar', 'staff-db-ready', 'realm-shiftify-dev', 'gateway'],
